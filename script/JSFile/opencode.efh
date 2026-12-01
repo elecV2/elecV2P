@@ -761,15 +761,19 @@
 <div id="app">
   <div class="status-glass" aria-hidden="true"></div>
   <div class="install-overlay" v-if="installOverlay">
-    <div class="spin" v-if="!installErr"></div>
-    <div class="title">{{ installErr ? 'Install opencode failed' : 'Installing opencode...' }}</div>
+    <div class="spin" v-if="installChecking || (installBusy && !installErr)"></div>
+    <div class="title" v-if="installErr">Install opencode failed</div>
+    <div class="title" v-else-if="installNeeded">{{ installUpgrade ? 'opencode v1 detected' : 'opencode is not installed' }}</div>
+    <div class="title" v-else-if="installChecking">Checking opencode...</div>
+    <div class="title" v-else>Installing opencode...</div>
     <div class="cmd" v-if="installCmd">$ {{ installCmd }}</div>
-    <div class="log" ref="installLog">
+    <div class="log" ref="installLog" v-if="installBusy || installLog.length || installCmd">
       <div v-for="(l, li) in installLog" :key="li">{{ l }}</div>
       <span v-if="!installLog.length" style="color:var(--fc3)">{{ installProgress }}</span>
     </div>
     <div class="err" v-if="installErr">{{ installErr }}</div>
     <button v-if="installErr" @click="retryInstall" :disabled="installBusy">{{ installBusy ? 'Retrying...' : 'Retry' }}</button>
+    <button v-else-if="installNeeded" @click="startInstall(true)" :disabled="installBusy">{{ installUpgrade ? 'Upgrade opencode' : 'Install opencode' }}</button>
   </div>
 
   <div class="login-overlay" v-if="loginOverlay">
@@ -1104,7 +1108,7 @@ document.addEventListener('DOMContentLoaded', function () {
         runMode: 'serve', modeOverlay: false, modeBusy: false,
         notifyMsg: '', notifyShow: false, loading: false, bootLoading: false,
         notifyType: 'ok',
-        ocVersion: '', checking: true, installOverlay: false, installErr: '', installProgress: 'This may take a minute', installLog: [], installCmd: '', installBusy: false,
+        ocVersion: '', checking: true, installOverlay: false, installErr: '', installProgress: 'This may take a minute', installLog: [], installCmd: '', installBusy: false, installChecking: false, installNeeded: false, installUpgrade: false,
         ctxUsed: 0, ctxLimit: 0, ctxPct: 0, ctxModel: '',
         question: null, qSel: [], qCustom: [], qSubmitting: false, qEl: null,
         permission: null, permissionSubmitting: false,
@@ -2022,50 +2026,79 @@ document.addEventListener('DOMContentLoaded', function () {
           self.send()
         })
       },
-      startInstall() {
+      startInstall(manual) {
         if (this.installBusy) return
         const self = this
-        // 这里先做版本检查，不是安装；主界面直接可用，只在顶栏显示 checking 状态。
-        this.checking = true
+        const install = manual === true
+        clearTimeout(this._installTimer)
+        this.checking = !install
+        this.installChecking = !install
+        this.installNeeded = false
+        this.installUpgrade = false
         this.installErr = ''
         this.installLog = []
         this.installCmd = ''
-        this.installProgress = 'This may take a minute'
-        // 安装进度复用本次连接专属的 opencode-main-runID SSE，不再另开随机通道；
-        // 后端消息带 install: true 标记，由 mainEs.onmessage 路由到 onInstallMsg
-        this.fetchFend('ensure_opencode', { sseChannel: this.sseChannel }, 120000).then((data) => {
-          if (data && data.ok && !data.installing) {
+        this.installProgress = install ? 'This may take a minute' : 'Checking opencode...'
+        if (install) {
+          this.installBusy = true
+          this.installOverlay = true
+        }
+        // 安装进度复用本次连接专属的 opencode-main-runID SSE；
+        // 只有手动点击安装后才会传 install: true，后端才会真正执行 npm install。
+        this.fetchFend('ensure_opencode', { sseChannel: this.sseChannel, install: install }, 120000).then((data) => {
+          if (data && data.ok && data.installed) {
             clearTimeout(self._installTimer)
             self.checking = false
+            self.installChecking = false
             self.installBusy = false
+            self.installNeeded = false
+            self.installOverlay = false
             if (data.version) self.ocVersion = String(data.version).replace(/^opencode\s*/i, '')
             self.initApp()
+          } else if (data && data.ok && data.missing) {
+            clearTimeout(self._installTimer)
+            self.checking = false
+            self.installChecking = false
+            self.installBusy = false
+            self.installNeeded = true
+            self.installUpgrade = !!data.upgrade
+            self.installOverlay = true
+            if (data.version) self.ocVersion = String(data.version).replace(/^opencode\s*/i, '')
           } else if (data && !data.ok && data.error) {
             self.installFailed(data.error)
           } else if (data && data.ok && data.installing) {
-            // 后端已开始 npm install；SSE 事件到达才弹安装层，别把检查误报成安装。
+            // 后端已开始 npm install；SSE 事件到达后才展示安装日志。
             // 兜底：3s 内没收到事件（SSE 未注册）也显示安装层。
+            self.installChecking = false
             clearTimeout(self._installTimer)
-            self._installTimer = setTimeout(() => { self.beginInstall() }, 3000)
+            if (!install) self._installTimer = setTimeout(() => { self.beginInstall() }, 3000)
           }
         }).catch((e) => {
           clearTimeout(self._installTimer)
           self.checking = false
+          self.installChecking = false
           self.installBusy = false
-          self.showNotify('opencode check: ' + e.message, false)
-          self.initApp()
+          if (install) {
+            self.installFailed(e.message || String(e))
+          } else {
+            self.showNotify('opencode check: ' + e.message, false)
+            self.initApp()
+          }
         })
       },
       beginInstall() {
-        if (this.installOverlay) return
         clearTimeout(this._installTimer)
         this.checking = false
+        this.installChecking = false
+        this.installNeeded = false
         this.installBusy = true
         this.installOverlay = true
       },
       installFailed(msg) {
         clearTimeout(this._installTimer)
         this.checking = false
+        this.installChecking = false
+        this.installNeeded = false
         this.installBusy = false
         this.installErr = msg
         this.installOverlay = true
@@ -2075,7 +2108,10 @@ document.addEventListener('DOMContentLoaded', function () {
         if (d.type === 'done') {
           clearTimeout(self._installTimer)
           self.checking = false
+          self.installChecking = false
           self.installBusy = false
+          self.installNeeded = false
+          self.installUpgrade = false
           self.installOverlay = false
           if (d.version) self.ocVersion = String(d.version).replace(/^opencode\s*/i, '')
           self.initApp()
@@ -2116,9 +2152,7 @@ document.addEventListener('DOMContentLoaded', function () {
         }
       },
       retryInstall() {
-        const self = this
-        self.installOverlay = false
-        self.startInstall()
+        this.startInstall(true)
       },
       openLogin() {
         const self = this
@@ -4111,11 +4145,18 @@ const cachedOcVersion = async (force, tries) => {
 
 // 安装进度走本次连接专属的 opencode-main-runID 通道（消息带 install: true 标记）
 $fend('ensure_opencode', async (data) => {
+  const autoInstall = !!(data && data.install)
   const r = await cachedOcVersion(false, 2)
   if (r.ok && isOcV2(r.version)) {
     const version = r.version
     console.log('[ensure_opencode] version:', version)
-    return { ok: true, installing: false, version: version }
+    return { ok: true, installed: true, installing: false, version: version }
+  }
+  if (!autoInstall) {
+    return {
+      ok: true, installed: false, installing: false, missing: true,
+      upgrade: !!r.ok, version: r.ok ? r.version : ''
+    }
   }
   if (r.ok) console.log('[ensure_opencode] v1 detected, upgrading to v2:', r.version)
   const sseCh = sseChannelOf(data)

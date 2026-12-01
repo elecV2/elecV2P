@@ -852,15 +852,19 @@
 
 <div id="app">
   <div class="install-overlay" v-if="installOverlay">
-    <div class="spin" v-if="!installErr"></div>
-    <div class="title">{{ installErr ? 'Install pi failed' : 'Installing pi...' }}</div>
+    <div class="spin" v-if="installChecking || (installBusy && !installErr)"></div>
+    <div class="title" v-if="installErr">Install pi failed</div>
+    <div class="title" v-else-if="installNeeded">pi is not installed</div>
+    <div class="title" v-else-if="installChecking">Checking pi...</div>
+    <div class="title" v-else>Installing pi...</div>
     <div class="cmd" v-if="installCmd">$ {{ installCmd }}</div>
-    <div class="log" ref="installLog">
+    <div class="log" ref="installLog" v-if="installBusy || installLog.length || installCmd">
       <div v-for="(l, li) in installLog" :key="li">{{ l }}</div>
       <span v-if="!installLog.length" style="color:var(--fc3)">{{ installProgress }}</span>
     </div>
     <div class="err" v-if="installErr">{{ installErr }}</div>
     <button v-if="installErr" @click="retryInstall" :disabled="installBusy">{{ installBusy ? 'Retrying...' : 'Retry' }}</button>
+    <button v-else-if="installNeeded" @click="startInstall(true)" :disabled="installBusy">Install pi</button>
   </div>
 
   <!-- Confirm delete or hide provider dialog -->
@@ -1277,7 +1281,7 @@
         histList: [], histIdx: -1, histDraft: '',
         sessionPanelOpen: false, sessionNavIdx: 0, dropdown: '',
         notifyMsg: '', notifyShow: false, notifyType: 'error', loading: false, modelLoading: false,
-        piVersion: '', installOverlay: true, installErr: '', installProgress: 'This may take a minute', installLog: [], installCmd: '', installBusy: false,
+        piVersion: '', installOverlay: true, installErr: '', installProgress: 'This may take a minute', installLog: [], installCmd: '', installBusy: false, installChecking: true, installNeeded: false,
         ctxUsed: 0, ctxLimit: 0, ctxPct: 0, ctxModel: '',
         compacting: false, compactElapsed: 0, compactTimer: null,
         workspace: '', wsBusy: false,
@@ -3332,14 +3336,20 @@
           delete this.sseHandlers[compactId]
         })
       },
-      startInstall() {
+      startInstall(manual) {
         if (this.installBusy) return
         const self = this
-        this.installBusy = true
+        const install = manual === true
+        this.installChecking = !install
+        this.installNeeded = false
         this.installErr = ''
         this.installLog = []
         this.installCmd = ''
-        this.installProgress = 'This may take a minute'
+        this.installProgress = install ? 'This may take a minute' : 'Checking pi...'
+        if (install) {
+          this.installBusy = true
+          this.installOverlay = true
+        }
         // 复用本次连接专属的 pi-main-runID SSE，不再为安装进度单独开随机 channel
         const onInstallMsg = (d) => {
           if (!self.installBusy) return
@@ -3366,40 +3376,54 @@
           if (d.type === 'done' && d.version !== undefined) {
             delete self.sseHandlers[self.mainCh]
             self.installBusy = false
+            self.installChecking = false
+            self.installNeeded = false
             if (d.version) self.piVersion = d.version
             self.initApp()
           }
           if (d.type === 'error') {
             delete self.sseHandlers[self.mainCh]
             self.installBusy = false
+            self.installChecking = false
             self.installErr = d.content
           }
         }
-        self.sseHandlers[self.mainCh] = onInstallMsg
-        this.fetchFend('ensure_pi', { installId: self.mainCh }, 180000).then((data) => {
-          if (data && data.ok && !data.installing) {
+        if (install) self.sseHandlers[self.mainCh] = onInstallMsg
+        this.fetchFend('ensure_pi', { installId: self.mainCh, install: install }, 180000).then((data) => {
+          if (data && data.ok && data.installed) {
             delete self.sseHandlers[self.mainCh]
             self.installBusy = false
+            self.installChecking = false
+            self.installNeeded = false
             if (data.version) self.piVersion = data.version
             self.initApp()
+          } else if (data && data.ok && data.missing) {
+            delete self.sseHandlers[self.mainCh]
+            self.installBusy = false
+            self.installChecking = false
+            self.installNeeded = true
+            self.installOverlay = true
           } else if (data && !data.ok && data.error) {
             delete self.sseHandlers[self.mainCh]
             self.installBusy = false
+            self.installChecking = false
             self.installErr = data.error
           } else if (data && data.ok && data.installing) {
+            self.installChecking = false
             self.$nextTick(() => {
               const el = self.$refs.installLog
               if (el) el.scrollTop = el.scrollHeight
             })
           }
-        }).catch(() => {
+        }).catch((e) => {
           delete self.sseHandlers[self.mainCh]
           self.installBusy = false
+          self.installChecking = false
+          self.installErr = e.message || String(e)
         })
       },
       retryInstall() {
-        const self = this
-        self.startInstall()
+        this.startInstall(true)
       },
       initApp() {
         if (_inited) return
@@ -5676,6 +5700,7 @@ const resolvePiVersion = (tries) => {
 
 $fend('ensure_pi', async (data) => {
   const runId = data && data.installId
+  const autoInstall = !!(data && data.install)
   // pi CLI 冷启动 ~2.7s（4600+ 松散文件模块图加载），缓存版本号避免每次打开页面都跑
   let r = null
   try {
@@ -5695,9 +5720,10 @@ $fend('ensure_pi', async (data) => {
   if (r.ok) {
     const version = r.version
     console.log('[ensure_pi] version:', version)
-    if (runId) $ws.sse(runId, JSON.stringify({ type: 'done', version: version }))
-    return { ok: true, installing: false, version: version }
+    if (autoInstall && runId) $ws.sse(runId, JSON.stringify({ type: 'done', version: version }))
+    return { ok: true, installed: true, installing: false, version: version }
   }
+  if (!autoInstall) return { ok: true, installed: false, installing: false, missing: true }
   if (!runId) return { error: 'no installId' }
   try {
     const freeMem = require('os').freemem()

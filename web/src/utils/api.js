@@ -107,6 +107,8 @@ function downloadFile(url, filename = '') {
       a.download = filename || url.split('/').pop()
       a.click()
     })
+  }).catch(e => {
+    console.error('fail to download file', url, e)
   })
 }
 

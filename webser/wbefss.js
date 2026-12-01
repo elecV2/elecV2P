@@ -46,6 +46,13 @@ const CONFIG_efss = {
       type: "favorite",
       target: "script/Shell",
       enable: true
+    },
+    opencode: {
+      key: "opencode",
+      name: "Opencode-Agent",
+      type: "runjs",
+      target: "https://raw.githubusercontent.com/elecV2/elecV2P/master/script/JSFile/opencode.efh",
+      enable: true
     }
   },
   favendtimeout: 5000,     // favend runjs timeout
