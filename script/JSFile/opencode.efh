@@ -401,6 +401,7 @@
     /* 首屏加载模型/会话、或切换历史会话时，输入框不可交互 */
     .cmd-wrap.locked { pointer-events: none; opacity: .55; }
     .input-bar {
+      position: relative;
       display: flex; align-items: flex-end; gap: 8px; padding: 8px;
       border-radius: 22px;
       background: rgba(28,33,40,.10);
@@ -422,19 +423,27 @@
       border-color: rgba(88,166,255,.55);
       box-shadow: 0 0 0 3px rgba(88,166,255,.12);
     }
-    .input-bar button {
-      min-width: 68px; min-height: 44px; padding: 0 16px;
-      border: 1px solid rgba(255,255,255,.18); border-radius: 15px;
-      background: linear-gradient(180deg, #7cc0ff, var(--ac));
-      color: #04121f; font-weight: bold; font-size: 14px;
-      cursor: pointer; flex-shrink: 0;
-      box-shadow: 0 4px 14px rgba(88,166,255,.28);
+    .input-bar.stopping {
+      cursor: pointer; user-select: none; -webkit-user-select: none;
+      background: rgba(248,81,73,.10);
+      box-shadow: 0 18px 44px rgba(0,0,0,.45),
+                  0 0 0 1px rgba(248,81,73,.38),
+                  inset 0 1px 0 rgba(255,255,255,.22),
+                  inset 0 -1px 0 rgba(0,0,0,.28);
     }
-    .input-bar button.stop {
-      background: rgba(248,81,73,.16); border-color: rgba(248,81,73,.5);
-      color: #ff9b95; box-shadow: none;
+    .input-bar.stopping textarea,
+    .input-bar.stopping textarea:focus {
+      pointer-events: none; cursor: pointer;
+      border-color: rgba(248,81,73,.45);
+      background: rgba(248,81,73,.10);
+      box-shadow: none;
+      color: transparent; caret-color: transparent;
     }
-    .input-bar button:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
+    .input-bar .stop-label {
+      position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+      color: #ff9b95; font-weight: bold; font-size: 14px; letter-spacing: .02em;
+      pointer-events: none;
+    }
     .cmd-dropdown {
       position: absolute; left: 0; right: 0; bottom: calc(100% + 8px);
       background: rgba(28,33,40,.86); border: 1px solid rgba(255,255,255,.14); border-radius: 18px;
@@ -711,7 +720,6 @@
         font-size: 16px; min-height: 40px; max-height: 120px;
         padding: 8px 12px; border-radius: 18px; -webkit-overflow-scrolling: touch;
       }
-      .input-bar button { min-width: 58px; min-height: 40px; padding: 0 10px; font-size: 13px; border-radius: 17px; }
       .prompt-timeline { right: 2px; }
       .prompt-timeline .timeline-inner { gap: 4px; max-height: 60vh; padding: 4px 2px; }
       .prompt-timeline .line-item { width: 18px; height: 10px; }
@@ -977,10 +985,9 @@
         <span class="desc">{{ c.description }}</span>
       </div>
     </div>
-    <div class="input-bar">
-      <textarea ref="inputEl" rows="1" :placeholder="inputLocked ? 'Loading…' : placeholderText" :disabled="inputLocked" v-model="inputText" @input="onInput" @keydown="onKey"></textarea>
-      <button v-if="busy && !inputLocked" class="stop" @click="stop()" title="Stop">Stop</button>
-      <button @click="send()" :disabled="busy || inputLocked" title="Send (Enter)">Send</button>
+    <div class="input-bar" :class="{ stopping: busy && !inputLocked }" @click="onInputBarClick">
+      <textarea ref="inputEl" rows="1" :placeholder="busy ? '' : (inputLocked ? 'Loading…' : placeholderText)" :disabled="inputLocked" :readonly="busy" v-model="inputText" @input="onInput" @keydown="onKey"></textarea>
+      <span v-if="busy && !inputLocked" class="stop-label">Stop</span>
     </div>
   </div>
 </div>
@@ -1480,6 +1487,10 @@ document.addEventListener('DOMContentLoaded', function () {
         })
       },
       onKey(e) {
+        if (this.busy) {
+          e.preventDefault()
+          return
+        }
         if (this.cmdOpen && this.cmdFiltered.length) {
           if (e.key === 'ArrowDown') {
             e.preventDefault()
@@ -1585,6 +1596,8 @@ document.addEventListener('DOMContentLoaded', function () {
         this.inputText = ''
         this.$nextTick(() => { self.autosize() })
         this.busy = true
+        const inputEl = this.$refs.inputEl
+        if (inputEl && inputEl.blur) inputEl.blur()
         this.messages.push({ role: 'user', content: prompt })
         const el = Vue.reactive({ role: 'assistant', parts: [], streaming: true, waiting: true })
         this.messages.push(el)
@@ -1883,6 +1896,9 @@ document.addEventListener('DOMContentLoaded', function () {
           delete self.sseHandlers[runId]
           self.scrollBottom()
         })
+      },
+      onInputBarClick() {
+        if (this.busy && !this.inputLocked) this.stop()
       },
       stop() {
         const self = this

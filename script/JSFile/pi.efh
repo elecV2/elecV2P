@@ -558,6 +558,7 @@
     /* 首屏加载 models/sessions、或切换历史会话时，输入框不可交互 */
     .cmd-wrap.locked { pointer-events: none; opacity: .55; }
     .input-bar {
+      position: relative;
       display: flex; align-items: flex-end; gap: 8px; padding: 8px;
       border-radius: 22px; border: none;
       background: rgba(28,33,40,.10);
@@ -582,6 +583,27 @@
       border-color: color-mix(in srgb, var(--ac) 55%, transparent);
       box-shadow: 0 0 0 3px color-mix(in srgb, var(--ac) 12%, transparent);
     }
+    .input-bar.stopping {
+      cursor: pointer; user-select: none; -webkit-user-select: none;
+      background: color-mix(in srgb, var(--del) 10%, transparent);
+      box-shadow: 0 18px 44px rgba(0,0,0,.45),
+                  0 0 0 1px color-mix(in srgb, var(--del) 38%, transparent),
+                  inset 0 1px 0 rgba(255,255,255,.22),
+                  inset 0 -1px 0 rgba(0,0,0,.28);
+    }
+    .input-bar.stopping textarea,
+    .input-bar.stopping textarea:focus {
+      pointer-events: none; cursor: pointer;
+      border-color: color-mix(in srgb, var(--del) 45%, transparent);
+      background: color-mix(in srgb, var(--del) 10%, transparent);
+      box-shadow: none;
+      color: transparent; caret-color: transparent;
+    }
+    .input-bar .stop-label {
+      position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+      color: var(--del); font-weight: bold; font-size: 14px; letter-spacing: .02em;
+      pointer-events: none;
+    }
     .input-bar button {
       min-width: 68px; min-height: 44px; padding: 0 16px;
       border: 1px solid color-mix(in srgb, var(--fc) 18%, transparent); border-radius: 15px;
@@ -589,11 +611,6 @@
       color: #04121f; font-weight: bold; font-size: 14px;
       cursor: pointer; flex-shrink: 0;
       box-shadow: 0 4px 14px color-mix(in srgb, var(--ac) 28%, transparent);
-    }
-    .input-bar button.stop {
-      background: color-mix(in srgb, var(--del) 16%, transparent);
-      border-color: color-mix(in srgb, var(--del) 50%, transparent);
-      color: var(--del); box-shadow: none;
     }
     .input-bar button:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
     .input-bar .mic-btn {
@@ -1114,17 +1131,16 @@
         <span class="desc">{{ c.description }}</span>
       </div>
     </div>
-    <div class="input-bar">
+    <div class="input-bar" :class="{ stopping: busy && !inputLocked }" @click="onInputBarClick">
       <div class="input-wrap">
-        <textarea ref="inputEl" rows="1" :placeholder="inputLocked ? 'Loading…' : placeholderText" :disabled="inputLocked" v-model="inputText" @input="onInput" @keydown="onKey"></textarea>
-        <button class="mic-btn" :class="{ rec: recording }" @click="toggleRec()" :disabled="inputLocked"
+        <textarea ref="inputEl" rows="1" :placeholder="busy ? '' : (inputLocked ? 'Loading…' : placeholderText)" :disabled="inputLocked" :readonly="busy" v-model="inputText" @input="onInput" @keydown="onKey"></textarea>
+        <button v-if="!busy" class="mic-btn" :class="{ rec: recording }" @click="toggleRec()" :disabled="inputLocked"
                 :title="recording ? '停止语音输入' : '语音输入'">
           <svg v-if="!recording" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><line x1="12" y1="17.5" x2="12" y2="21"/></svg>
           <svg v-else width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>
         </button>
       </div>
-      <button v-if="busy && !inputLocked" class="stop" @click="stop()" title="Stop">Stop</button>
-      <button @click="send()" :disabled="busy || inputLocked" title="Send (Enter)">Send</button>
+      <span v-if="busy && !inputLocked" class="stop-label">Stop</span>
     </div>
   </div>
 </div>
@@ -2644,6 +2660,10 @@
         })
       },
       onKey(e) {
+        if (this.busy) {
+          e.preventDefault()
+          return
+        }
         if (this.sessionPanelOpen && e.key === 'Escape') {
           e.preventDefault()
           this.closeSessionPanel()
@@ -2895,6 +2915,8 @@
         this.inputText = ''
         this.$nextTick(() => { self.autosize() })
         this.busy = true
+        const inputEl = this.$refs.inputEl
+        if (inputEl && inputEl.blur) inputEl.blur()
         this.messages.push({ role: 'user', content: prompt })
         const el = Vue.reactive({ role: 'assistant', parts: [], streaming: true })
         this.messages.push(el)
@@ -3155,6 +3177,9 @@
           delete self.sseHandlers[runId]
           self.scrollBottom()
         })
+      },
+      onInputBarClick() {
+        if (this.busy && !this.inputLocked) this.stop()
       },
       stop() {
         const self = this
@@ -3566,7 +3591,7 @@
         if (dropdownEl && !dropdownEl.contains(e.target) && self.dropdown === 'model') {
           self.dropdown = ''
           self.modelFilter = ''
-          self.$nextTick(() => { self.$refs.inputEl?.focus() })
+          if (!self.busy) self.$nextTick(() => { self.$refs.inputEl?.focus() })
         } else {
           self.dropdown = ''
         }
