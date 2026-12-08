@@ -91,6 +91,7 @@ export default {
   left: 0;
   width: 100%;
   height: 100vh;
+  height: 100dvh;
   border-radius: 0;
   margin-top: 0;
   padding-right: 0;
@@ -98,6 +99,7 @@ export default {
 .loginfo--full .logcontext {
   overflow-y: auto;
   height: calc(100vh - 48px);
+  height: calc(100dvh - 48px);
 }
 .loginfo--full .loginfo_title {
   padding-right: 10px;

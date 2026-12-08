@@ -966,6 +966,7 @@ export default {
   display: block;
   padding: 6px 12px;
   min-height: 100vh;
+  min-height: 100dvh;
   box-sizing: border-box;
 }
 

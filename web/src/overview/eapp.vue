@@ -375,6 +375,7 @@ export default {
   left: 0;
   width: 100%;
   height: 100vh;
+  height: 100dvh;
   padding: .5em;
   box-sizing: border-box;
   margin-bottom: 0;

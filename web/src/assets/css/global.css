@@ -1,16 +1,22 @@
+html {
+  height: 100%;
+  background-color: var(--body-bg-color);
+}
+
 html, body {
   width: 100%;
-  height: 100%;
+  min-height: 100%;
   margin: 0;
   padding: 0;
-  overflow: auto;
   line-height: 1.5;
   font-size: 16px;
   letter-spacing: 1px;
   scroll-behavior: smooth;
   font-family: var(--font-fm);
+  background-color: var(--body-bg-color);
 }
 body {
+  overflow-x: clip;
   background-image: var(--body-bg-image);
 }
 
@@ -55,6 +61,7 @@ tbody {
   --radius-hf: 8px;
   --font-fm: 'Microsoft YaHei', -apple-system, Helvetica, Arial;
   --font-ms: consolas, monospace;
+  --body-bg-color: var(--main-bk);
   --body-bg-image: linear-gradient(110deg, var(--secd-fc) 25%, transparent 0%),linear-gradient(315deg, transparent 30%, var(--tras-bk) 30%),linear-gradient(45deg, transparent 66%, var(--secd-bk) 0%),linear-gradient(333deg, var(--icon-bk) 53%, transparent 0%);
 }
 noscript {
@@ -112,6 +119,7 @@ noscript {
   flex-direction: column;
   box-sizing: border-box;
   min-height: 100vh;
+  min-height: 100dvh;
 }
 
 .app-root > section, .app-root > main {
@@ -1162,6 +1170,7 @@ noscript {
   transform: none !important;
   width: 100vw !important;
   height: 100vh !important;
+  height: 100dvh !important;
   z-index: 100;
   border-radius: 0;
 }
@@ -1197,7 +1206,7 @@ noscript {
 /* dock (minimized windows) */
 .evui_dock {
   position: fixed;
-  bottom: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
   left: 50%;
   transform: translateX(-50%);
   z-index: 99;

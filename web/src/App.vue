@@ -408,6 +408,7 @@ export default {
   box-sizing: border-box;
   width: 200px;
   height: 100vh;
+  height: 100dvh;
   max-width: 200px;
   min-width: 200px;
   border-right: 1px solid var(--tras-bk);
