@@ -109,6 +109,9 @@ export default {
     addEventListener('hashchange', event => {
       let hashtag = location.hash.slice(1).toLowerCase()
       this.currentpanel = this.menulist[hashtag] ? hashtag : 'overview'
+      window.scrollTo(0, 0)
+      document.documentElement.scrollTop = 0
+      document.body.scrollTop = 0
     });
     /***** hashchange end */
     /***** sw register ****/

@@ -1,11 +1,16 @@
 html {
   height: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
   background-color: var(--body-bg-color);
+  background-image: var(--body-bg-image);
 }
 
 html, body {
   width: 100%;
   min-height: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
   margin: 0;
   padding: 0;
   line-height: 1.5;
@@ -75,6 +80,9 @@ noscript {
 #app, .section.app-root {
   display: flex;
   flex-direction: row;
+  align-items: flex-start;
+  width: 100%;
+  min-width: 0;
   outline: none;
 }
 
@@ -127,6 +135,9 @@ noscript {
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
+  min-width: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
 }
 
 .section > .section {
