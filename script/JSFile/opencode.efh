@@ -424,25 +424,38 @@
       box-shadow: 0 0 0 3px rgba(88,166,255,.12);
     }
     .input-bar.stopping {
+      border: none;
       cursor: pointer; user-select: none; -webkit-user-select: none;
+    }
+    .input-bar.armed {
       background: rgba(248,81,73,.10);
-      box-shadow: 0 18px 44px rgba(0,0,0,.45),
-                  0 0 0 1px rgba(248,81,73,.38),
-                  inset 0 1px 0 rgba(255,255,255,.22),
-                  inset 0 -1px 0 rgba(0,0,0,.28);
     }
     .input-bar.stopping textarea,
     .input-bar.stopping textarea:focus {
       pointer-events: none; cursor: pointer;
-      border-color: rgba(248,81,73,.45);
-      background: rgba(248,81,73,.10);
+      border: none;
       box-shadow: none;
       color: transparent; caret-color: transparent;
+    }
+    .input-bar.armed textarea,
+    .input-bar.armed textarea:focus {
+      background: rgba(248,81,73,.10);
     }
     .input-bar .stop-label {
       position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
       color: #ff9b95; font-weight: bold; font-size: 14px; letter-spacing: .02em;
       pointer-events: none;
+    }
+    .input-bar .loading-dots { display: inline-flex; align-items: center; gap: 6px; }
+    .input-bar .loading-dots i {
+      width: 7px; height: 7px; border-radius: 50%; background: var(--ac);
+      animation: stopDotPulse 1s infinite ease-in-out;
+    }
+    .input-bar .loading-dots i:nth-child(2) { animation-delay: .15s; }
+    .input-bar .loading-dots i:nth-child(3) { animation-delay: .3s; }
+    @keyframes stopDotPulse {
+      0%, 80%, 100% { opacity: .25; transform: scale(.8); }
+      40% { opacity: 1; transform: scale(1); }
     }
     .cmd-dropdown {
       position: absolute; left: 0; right: 0; bottom: calc(100% + 8px);
@@ -985,9 +998,12 @@
         <span class="desc">{{ c.description }}</span>
       </div>
     </div>
-    <div class="input-bar" :class="{ stopping: busy && !inputLocked }" @click="onInputBarClick">
+    <div class="input-bar" :class="{ stopping: busy && !inputLocked, armed: stopArmed && busy && !inputLocked }" @click="onInputBarClick">
       <textarea ref="inputEl" rows="1" :placeholder="busy ? '' : (inputLocked ? 'Loading…' : placeholderText)" :disabled="inputLocked" :readonly="busy" v-model="inputText" @input="onInput" @keydown="onKey"></textarea>
-      <span v-if="busy && !inputLocked" class="stop-label">Stop</span>
+      <span v-if="busy && !inputLocked" class="stop-label">
+        <span v-if="stopArmed">Stop</span>
+        <span v-else class="loading-dots"><i></i><i></i><i></i></span>
+      </span>
     </div>
   </div>
 </div>
@@ -1098,7 +1114,7 @@ document.addEventListener('DOMContentLoaded', function () {
   const app = Vue.createApp({
     data() {
       return {
-        busy: false, sessionId: '', sessions: [], models: [], currentModel: '',
+        busy: false, stopArmed: false, sessionId: '', sessions: [], models: [], currentModel: '',
         isCompact: typeof window !== 'undefined' && window.innerWidth <= 640,
         deleting: {}, messages: [], inputText: '', todos: [], runId: '', timelineLines: [],
         activePromptIndex: -1, promptTip: { show: false, text: '', x: 0, y: 0 },
@@ -1897,8 +1913,26 @@ document.addEventListener('DOMContentLoaded', function () {
           self.scrollBottom()
         })
       },
+      disarmStop() {
+        if (this._stopArmTimer) {
+          clearTimeout(this._stopArmTimer)
+          this._stopArmTimer = null
+        }
+        this.stopArmed = false
+      },
       onInputBarClick() {
-        if (this.busy && !this.inputLocked) this.stop()
+        if (!this.busy || this.inputLocked) return
+        if (this.stopArmed) {
+          this.disarmStop()
+          this.stop()
+          return
+        }
+        this.stopArmed = true
+        if (this._stopArmTimer) clearTimeout(this._stopArmTimer)
+        this._stopArmTimer = setTimeout(() => {
+          this._stopArmTimer = null
+          this.stopArmed = false
+        }, 4000)
       },
       stop() {
         const self = this
@@ -2382,6 +2416,7 @@ document.addEventListener('DOMContentLoaded', function () {
       },
     },
     watch: {
+      busy() { this.disarmStop() },
       messages: {
         handler() { this.updateTimeline() },
         deep: true
@@ -2448,6 +2483,7 @@ document.addEventListener('DOMContentLoaded', function () {
       this.startInstall()
     },
     beforeUnmount() {
+      this.disarmStop()
       if (this._tipHideTimer) clearTimeout(this._tipHideTimer)
       if (this._dockObserver) this._dockObserver.disconnect()
       if (this._dockResize) window.removeEventListener('resize', this._dockResize)
