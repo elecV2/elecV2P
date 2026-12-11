@@ -441,6 +441,20 @@ export default {
   transition: all 0.2s;
 }
 
+/* 仅供屏幕阅读器读取，避免 aria 辅助文字在按钮里可见 */
+.ev-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 .sider_trigger--collapsed {
   width: 80px;
 }
